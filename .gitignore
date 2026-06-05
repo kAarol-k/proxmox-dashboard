@@ -1,4 +1,6 @@
 __pycache__/
 *.pyc
 .env
+create_lxc.py
+setup_lxc.py
 

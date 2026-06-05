@@ -2,8 +2,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from proxmoxer import ProxmoxAPI
+from dotenv import load_dotenv
 import time as _time
 import os
+
+load_dotenv()
 
 app = FastAPI(title="Proxmox Dashboard")
 
@@ -14,11 +17,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-PROXMOX_HOST        = os.getenv("PROXMOX_HOST",        "192.168.1.99")
-PROXMOX_USER        = os.getenv("PROXMOX_USER",        "dashboard@pve")
+PROXMOX_HOST        = os.getenv("PROXMOX_HOST")
+PROXMOX_USER        = os.getenv("PROXMOX_USER")
 PROXMOX_PASS        = os.getenv("PROXMOX_PASS",        "")
 PROXMOX_TOKEN_NAME  = os.getenv("PROXMOX_TOKEN_NAME",  "")
 PROXMOX_TOKEN_VALUE = os.getenv("PROXMOX_TOKEN_VALUE", "")
+
+if not PROXMOX_HOST or not PROXMOX_USER:
+    raise RuntimeError("Brak PROXMOX_HOST lub PROXMOX_USER w zmiennych środowiskowych. Skonfiguruj plik .env")
 
 def px():
     if PROXMOX_TOKEN_NAME and PROXMOX_TOKEN_VALUE:

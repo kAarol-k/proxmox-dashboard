@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir proxmoxer fastapi uvicorn requests
+RUN pip install --no-cache-dir proxmoxer fastapi uvicorn requests python-dotenv
 
 COPY main.py .
 COPY static ./static

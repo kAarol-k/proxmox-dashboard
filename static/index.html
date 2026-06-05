@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proxmox Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:#0f1117; --card:#1a1d27; --card2:#20243a; --border:#2a2d3e;
+  --accent:#e57c00; --accent2:#00b4d8; --green:#22c55e; --red:#ef4444;
+  --yellow:#f59e0b; --purple:#a855f7; --pink:#ec4899;
+  --text:#e2e8f0; --muted:#64748b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh}
+
+/* ── Layout ── */
+header{display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--card);position:sticky;top:0;z-index:100}
+header h1{font-size:1.2rem;font-weight:700}
+.hbadge{background:rgba(229,124,0,.15);color:var(--accent);padding:2px 9px;border-radius:6px;font-size:.75rem;font-weight:700}
+.hright{margin-left:auto;display:flex;align-items:center;gap:10px}
+.htime{color:var(--muted);font-size:.78rem}
+.refresh-btn{padding:6px 14px;border-radius:8px;background:var(--accent);border:none;color:#fff;cursor:pointer;font-size:.82rem;font-weight:600;transition:opacity .15s}
+.refresh-btn:hover{opacity:.85}
+
+nav{display:flex;gap:3px;padding:10px 24px;border-bottom:1px solid var(--border);background:var(--card);overflow-x:auto}
+.tab{padding:7px 16px;border-radius:8px;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:.85rem;font-weight:500;transition:all .15s;white-space:nowrap}
+.tab.active{background:var(--accent);color:#fff}
+.tab:hover:not(.active){background:var(--border);color:var(--text)}
+
+.page{display:none;padding:20px 24px;animation:fadein .2s}
+.page.active{display:block}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ── Grid ── */
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g5{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+
+/* ── Cards ── */
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px}
+.card-sm{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px}
+.card-title{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:10px}
+.section{margin-bottom:28px}
+.section-title{font-size:.95rem;font-weight:700;margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+
+/* ── Stats ── */
+.stat-row{display:flex;align-items:baseline;gap:6px;margin-bottom:2px}
+.stat-big{font-size:1.8rem;font-weight:700;line-height:1}
+.stat-unit{font-size:.85rem;color:var(--muted)}
+.stat-sub{font-size:.75rem;color:var(--muted);margin-top:3px}
+.stat-label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+
+/* ── KPI tiles ── */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-bottom:22px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}
+.kpi-val{font-size:1.7rem;font-weight:700;line-height:1}
+.kpi-label{font-size:.68rem;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.06em}
+
+/* ── Bars ── */
+.bar-wrap{margin:6px 0 2px}
+.bar-label{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted);margin-bottom:3px}
+.bar{height:7px;border-radius:4px;background:var(--border);overflow:hidden}
+.bar-fill{height:100%;border-radius:4px;transition:width .5s}
+.green{background:var(--green)} .yellow{background:var(--yellow)} .red{background:var(--red)} .blue{background:var(--accent2)} .purple{background:var(--purple)}
+
+/* ── Badges ── */
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:.7rem;font-weight:600;white-space:nowrap}
+.badge.running{background:rgba(34,197,94,.15);color:var(--green)}
+.badge.stopped{background:rgba(239,68,68,.12);color:var(--red)}
+.badge.paused{background:rgba(245,158,11,.12);color:var(--yellow)}
+.badge.online{background:rgba(34,197,94,.15);color:var(--green)}
+.badge.offline{background:rgba(239,68,68,.12);color:var(--red)}
+.badge.qemu{background:rgba(0,180,216,.12);color:var(--accent2)}
+.badge.lxc{background:rgba(229,124,0,.12);color:var(--accent)}
+.badge.ok,.badge.active,.badge.available{background:rgba(34,197,94,.12);color:var(--green)}
+.badge.warn{background:rgba(245,158,11,.12);color:var(--yellow)}
+.badge.err,.badge.failed,.badge.dead{background:rgba(239,68,68,.12);color:var(--red)}
+
+/* ── Node card ── */
+.node-header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.dot.online{background:var(--green);box-shadow:0 0 7px var(--green)}
+.dot.offline{background:var(--red)}
+.node-name{font-size:1.05rem;font-weight:700}
+.node-meta{font-size:.72rem;color:var(--muted)}
+.uptime-tag{background:rgba(229,124,0,.12);color:var(--accent);padding:2px 8px;border-radius:6px;font-size:.72rem;font-weight:600;margin-left:auto}
+
+/* ── Table ── */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.83rem;min-width:600px}
+th{text-align:left;padding:8px 12px;color:var(--muted);font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid var(--border)}
+td{padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.025);cursor:pointer}
+.td-name{font-weight:600}
+.td-muted{color:var(--muted);font-size:.78rem}
+
+/* ── Tags ── */
+.tag-list{display:flex;flex-wrap:wrap;gap:4px}
+.tag{background:rgba(168,85,247,.12);color:var(--purple);padding:1px 7px;border-radius:5px;font-size:.68rem;font-weight:600}
+
+/* ── Log ── */
+.log-item{display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:.8rem}
+.log-item:last-child{border-bottom:none}
+.log-time{color:var(--muted);min-width:130px;flex-shrink:0;font-size:.75rem}
+.log-status{min-width:42px;flex-shrink:0;font-weight:700;font-size:.72rem}
+.log-status.OK{color:var(--green)} .log-status.ERR{color:var(--red)} .log-status.WARN{color:var(--yellow)}
+.log-type{color:var(--accent2);min-width:90px;flex-shrink:0}
+.log-desc{color:var(--text);flex:1}
+.log-node{color:var(--muted);flex-shrink:0;font-size:.75rem}
+
+/* ── Charts ── */
+.chart-wrap{position:relative;height:200px}
+.tf-bar{display:flex;gap:3px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:3px}
+.tf-btn{padding:5px 12px;border-radius:7px;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:.8rem;font-weight:600;transition:all .15s;white-space:nowrap}
+.tf-btn:hover:not(.active){background:var(--border);color:var(--text)}
+.tf-btn.active{background:var(--accent);color:#fff}
+.date-range{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.date-range input[type="datetime-local"]{background:var(--card);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:8px;font-size:.8rem;outline:none;cursor:pointer;color-scheme:dark}
+.date-range input:focus{border-color:var(--accent)}
+.sep{color:var(--muted);font-size:.85rem}
+.apply-btn{padding:5px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;cursor:pointer;font-size:.8rem;font-weight:600}
+
+/* ── Network iface ── */
+.iface-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:.82rem}
+.iface-row:last-child{border-bottom:none}
+.iface-name{font-weight:700;min-width:80px}
+.iface-type{color:var(--muted);min-width:60px;font-size:.72rem}
+
+/* ── Service ── */
+.svc-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:.82rem}
+.svc-row:last-child{border-bottom:none}
+.svc-name{font-weight:600;flex:1}
+
+/* ── Modal / detail panel ── */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:none;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--card);border:1px solid var(--border);border-radius:14px;width:min(700px,95vw);max-height:85vh;overflow-y:auto;padding:24px}
+.modal-header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.modal-title{font-size:1.1rem;font-weight:700;flex:1}
+.modal-close{background:var(--border);border:none;color:var(--text);border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:1rem;display:flex;align-items:center;justify-content:center}
+.modal-close:hover{background:var(--red)}
+
+/* ── Misc ── */
+.search{width:100%;max-width:300px;padding:7px 12px;background:var(--card);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.83rem;outline:none;margin-bottom:14px}
+.search:focus{border-color:var(--accent)}
+.filter-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+select.flt{background:var(--card);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:8px;font-size:.82rem;outline:none}
+select.flt:focus{border-color:var(--accent)}
+.spinner{display:inline-block;width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading{display:flex;align-items:center;gap:8px;color:var(--muted);padding:30px 0;justify-content:center}
+.empty{text-align:center;color:var(--muted);padding:30px;font-size:.85rem}
+.divider{height:1px;background:var(--border);margin:14px 0}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:.68rem;font-weight:600}
+.inl{display:inline-flex;align-items:center;gap:5px}
+
+@media(max-width:600px){
+  .g2,.g3,.g4,.g5{grid-template-columns:1fr}
+  header h1{font-size:1rem}
+  nav{padding:8px 12px}
+  .page{padding:14px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
+    <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+    <circle cx="12" cy="10" r="3"/>
+  </svg>
+  <h1>Proxmox Dashboard</h1>
+  <span class="hbadge" id="pve-version">—</span>
+  <div class="hright">
+    <span class="htime" id="last-refresh">—</span>
+    <button class="refresh-btn" onclick="refreshAll()">↻ Odśwież</button>
+  </div>
+</header>
+
+<nav>
+  <button class="tab active" onclick="showTab('overview',this)">Przegląd</button>
+  <button class="tab" onclick="showTab('nodes',this)">Węzły</button>
+  <button class="tab" onclick="showTab('vms',this)">VM / LXC</button>
+  <button class="tab" onclick="showTab('storage',this)">Storage</button>
+  <button class="tab" onclick="showTab('network',this)">Sieć</button>
+  <button class="tab" onclick="showTab('services',this)">Usługi</button>
+  <button class="tab" onclick="showTab('backups',this)">Backupy</button>
+  <button class="tab" onclick="showTab('tasks',this)">Zadania</button>
+  <button class="tab" onclick="showTab('charts',this)">Wykresy</button>
+</nav>
+
+<!-- ══════════════════════════ OVERVIEW ══════════════════════════ -->
+<div class="page active" id="tab-overview">
+  <div class="kpi-grid" id="ov-kpi"></div>
+  <div class="grid g2">
+    <div>
+      <div class="section-title">Węzły klastra</div>
+      <div class="grid g2" id="ov-nodes" style="margin-top:0"></div>
+    </div>
+    <div>
+      <div class="section-title">Aktywność VM / LXC</div>
+      <div class="card" id="ov-vms-table"></div>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div class="section-title" style="margin-top:0">Zasoby klastra — top zużycie</div>
+  <div class="grid g3" id="ov-top"></div>
+</div>
+
+<!-- ══════════════════════════ NODES ══════════════════════════════ -->
+<div class="page" id="tab-nodes">
+  <div class="grid g2" id="nodes-cards"></div>
+</div>
+
+<!-- ══════════════════════════ VMs ════════════════════════════════ -->
+<div class="page" id="tab-vms">
+  <div class="filter-row">
+    <input class="search" id="vm-search" placeholder="Szukaj..." oninput="filterVMs()">
+    <select class="flt" id="vm-filter-status" onchange="filterVMs()">
+      <option value="">Wszystkie statusy</option>
+      <option value="running">Running</option>
+      <option value="stopped">Stopped</option>
+      <option value="paused">Paused</option>
+    </select>
+    <select class="flt" id="vm-filter-type" onchange="filterVMs()">
+      <option value="">Wszystkie typy</option>
+      <option value="qemu">QEMU</option>
+      <option value="lxc">LXC</option>
+    </select>
+  </div>
+  <div class="card tbl-wrap">
+    <table id="vms-table">
+      <thead><tr>
+        <th>ID</th><th>Nazwa</th><th>Typ</th><th>Status</th>
+        <th>CPU%</th><th>RAM</th><th>Dysk</th>
+        <th>Net↓</th><th>Net↑</th><th>Uptime</th><th>Tagi</th><th>Węzeł</th>
+      </tr></thead>
+      <tbody id="vms-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ══════════════════════════ STORAGE ═══════════════════════════ -->
+<div class="page" id="tab-storage">
+  <div class="grid g3" id="storage-cards"></div>
+</div>
+
+<!-- ══════════════════════════ NETWORK ═══════════════════════════ -->
+<div class="page" id="tab-network">
+  <div class="grid g2" id="network-cards"></div>
+</div>
+
+<!-- ══════════════════════════ SERVICES ══════════════════════════ -->
+<div class="page" id="tab-services">
+  <div class="grid g2" id="services-cards"></div>
+</div>
+
+<!-- ══════════════════════════ BACKUPS ═══════════════════════════ -->
+<div class="page" id="tab-backups">
+  <div class="card tbl-wrap">
+    <table id="backup-table">
+      <thead><tr>
+        <th>Nazwa</th><th>VM/CT</th><th>Rozmiar</th><th>Czas</th><th>Format</th><th>Storage</th>
+      </tr></thead>
+      <tbody id="backup-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ══════════════════════════ TASKS ═════════════════════════════ -->
+<div class="page" id="tab-tasks">
+  <div class="filter-row">
+    <input class="search" id="task-search" placeholder="Szukaj zadania..." oninput="filterTasks()">
+    <select class="flt" id="task-filter-status" onchange="filterTasks()">
+      <option value="">Wszystkie statusy</option>
+      <option value="OK">OK</option>
+      <option value="ERR">Błąd</option>
+    </select>
+    <select class="flt" id="task-filter-type" onchange="filterTasks()">
+      <option value="">Wszystkie typy</option>
+    </select>
+  </div>
+  <div class="card">
+    <div id="tasks-list"><div class="loading"><span class="spinner"></span> Ładowanie...</div></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ CHARTS ════════════════════════════ -->
+<div class="page" id="tab-charts">
+  <div class="filter-row" style="margin-bottom:16px">
+    <div style="display:flex;align-items:center;gap:8px">
+      <span class="sep">Węzeł:</span>
+      <select class="flt" id="chart-node" onchange="loadCharts()"></select>
+      <span class="sep">Źródło:</span>
+      <select class="flt" id="chart-source" onchange="onChartSourceChange()">
+        <option value="node">Węzeł (host)</option>
+      </select>
+    </div>
+    <div class="tf-bar">
+      <button class="tf-btn active" data-sec="3600">1h</button>
+      <button class="tf-btn" data-sec="21600">6h</button>
+      <button class="tf-btn" data-sec="86400">24h</button>
+      <button class="tf-btn" data-sec="259200">3d</button>
+      <button class="tf-btn" data-sec="604800">7d</button>
+      <button class="tf-btn" data-sec="2592000">30d</button>
+      <button class="tf-btn" data-sec="31536000">Rok</button>
+    </div>
+    <div class="date-range">
+      <span class="sep">lub</span>
+      <input type="datetime-local" id="range-start">
+      <span class="sep">→</span>
+      <input type="datetime-local" id="range-end">
+      <button class="apply-btn" onclick="applyRange()">Zastosuj</button>
+    </div>
+  </div>
+
+  <div id="node-charts">
+    <div class="grid g2">
+      <div class="card"><div class="card-title">CPU %</div><div class="chart-wrap"><canvas id="cpu-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">RAM %</div><div class="chart-wrap"><canvas id="ram-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">SWAP %</div><div class="chart-wrap"><canvas id="swap-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Load avg (1min)</div><div class="chart-wrap"><canvas id="load-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Sieć — wejście (bytes/s)</div><div class="chart-wrap"><canvas id="netin-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Sieć — wyjście (bytes/s)</div><div class="chart-wrap"><canvas id="netout-chart"></canvas></div></div>
+    </div>
+  </div>
+
+  <div id="vm-charts" style="display:none">
+    <div class="grid g2">
+      <div class="card"><div class="card-title">CPU %</div><div class="chart-wrap"><canvas id="vm-cpu-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">RAM %</div><div class="chart-wrap"><canvas id="vm-ram-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Sieć wejście (bytes/s)</div><div class="chart-wrap"><canvas id="vm-netin-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Sieć wyjście (bytes/s)</div><div class="chart-wrap"><canvas id="vm-netout-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Odczyt dysku (bytes/s)</div><div class="chart-wrap"><canvas id="vm-diskread-chart"></canvas></div></div>
+      <div class="card"><div class="card-title">Zapis dysku (bytes/s)</div><div class="chart-wrap"><canvas id="vm-diskwrite-chart"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ VM DETAIL MODAL ═══════════════════ -->
+<div class="modal-overlay" id="vm-modal" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">—</div>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8765';
+let allVMs = [], allTasks = [], chartInstances = {};
+let currentNodeList = [];
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+function fmt(b, si=false) {
+  if (b == null || b === 0) return '0 B';
+  const t = si ? 1000 : 1024;
+  const u = si ? ['kB','MB','GB','TB'] : ['KiB','MiB','GiB','TiB'];
+  let i = -1;
+  do { b /= t; i++; } while (Math.abs(b) >= t && i < u.length-1);
+  return b.toFixed(1) + ' ' + u[i];
+}
+function fmtUptime(s) {
+  if (!s) return '—';
+  const d=Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60);
+  return d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
+}
+function fmtTs(ts) { return ts ? new Date(ts*1000).toLocaleString('pl-PL') : '—'; }
+function barCls(p) { return p<60?'green':p<85?'yellow':'red'; }
+function bar(used, total, cls='') {
+  const p = total ? Math.round(used/total*100) : 0;
+  const c = cls || barCls(p);
+  return `<div class="bar-wrap">
+    <div class="bar-label"><span>${fmt(used,false)} / ${fmt(total,false)}</span><span>${p}%</span></div>
+    <div class="bar"><div class="bar-fill ${c}" style="width:${p}%"></div></div>
+  </div>`;
+}
+function pctBar(pct, label='', cls='') {
+  const c = cls || barCls(pct);
+  return `<div class="bar-wrap">
+    <div class="bar-label"><span>${label}</span><span>${pct}%</span></div>
+    <div class="bar"><div class="bar-fill ${c}" style="width:${pct}%"></div></div>
+  </div>`;
+}
+async function get(url) {
+  const r = await fetch(API+url);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function toLocal(ts) {
+  const d = new Date(ts*1000);
+  d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+  return d.toISOString().slice(0,16);
+}
+function tags(str) {
+  if (!str || !str.trim()) return '';
+  return `<div class="tag-list">${str.split(/[;,]/).filter(t=>t.trim()).map(t=>`<span class="tag">${t.trim()}</span>`).join('')}</div>`;
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+function showTab(name, btn) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  $(('tab-'+name)).classList.add('active');
+  if (btn) btn.classList.add('active');
+  if (name === 'charts') loadCharts();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// OVERVIEW
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadOverview() {
+  try {
+    const [resources, nodes] = await Promise.all([
+      get('/api/cluster/resources'),
+      get('/api/nodes')
+    ]);
+    const nodeR   = resources.filter(r=>r.type==='node');
+    const vms     = resources.filter(r=>r.type==='qemu'||r.type==='lxc');
+    const running = vms.filter(v=>v.status==='running');
+    const storages= resources.filter(r=>r.type==='storage');
+
+    // KPI
+    const totalCPU   = nodes.reduce((a,n)=>a+(n.cpu_usage||0),0)/Math.max(nodes.length,1);
+    const totalMemU  = nodes.reduce((a,n)=>a+(n.mem_used||0),0);
+    const totalMemT  = nodes.reduce((a,n)=>a+(n.mem_total||0),0);
+    const memPct     = totalMemT ? Math.round(totalMemU/totalMemT*100) : 0;
+
+    $('ov-kpi').innerHTML = `
+      <div class="kpi"><div class="kpi-val">${nodes.length}</div><div class="kpi-label">Węzły</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--green)">${nodes.filter(n=>n.status==='online').length}</div><div class="kpi-label">Online</div></div>
+      <div class="kpi"><div class="kpi-val">${vms.length}</div><div class="kpi-label">VM/LXC</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--green)">${running.length}</div><div class="kpi-label">Uruchomione</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--red)">${vms.length-running.length}</div><div class="kpi-label">Zatrzymane</div></div>
+      <div class="kpi"><div class="kpi-val">${storages.length}</div><div class="kpi-label">Storage</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:${totalCPU>80?'var(--red)':totalCPU>60?'var(--yellow)':'var(--green)'}">${totalCPU.toFixed(1)}%</div><div class="kpi-label">Avg CPU</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:${memPct>80?'var(--red)':memPct>60?'var(--yellow)':'var(--green)'}">${memPct}%</div><div class="kpi-label">Avg RAM</div></div>
+    `;
+
+    // Node cards
+    $('ov-nodes').innerHTML = nodes.map(nodeCard).join('');
+
+    // VM table
+    const sorted = [...vms].sort((a,b)=>(b.cpu||0)-(a.cpu||0)).slice(0,8);
+    $('ov-vms-table').innerHTML = `<table>
+      <thead><tr><th>Nazwa</th><th>Status</th><th>CPU%</th><th>RAM</th><th>Net↓</th></tr></thead>
+      <tbody>${sorted.map(v=>`<tr>
+        <td class="td-name">${v.name||'—'} <span class="td-muted">#${v.vmid}</span></td>
+        <td>${statusBadge(v.status)}</td>
+        <td>${v.cpu?(v.cpu*100).toFixed(1):'0'}%</td>
+        <td>${v.maxmem?Math.round((v.mem||0)/v.maxmem*100)+'%':'—'}</td>
+        <td>${fmt(v.netin,true)}/s</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+
+    // Top resource users
+    const topVms = [...vms].filter(v=>v.status==='running').sort((a,b)=>(b.cpu||0)-(a.cpu||0)).slice(0,6);
+    $('ov-top').innerHTML = topVms.map(v=>{
+      const cpuPct = +(v.cpu*100).toFixed(1);
+      const memPct = v.maxmem ? Math.round(v.mem/v.maxmem*100) : 0;
+      return `<div class="card-sm">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+          <span class="badge ${v.type}">${v.type.toUpperCase()}</span>
+          <span style="font-weight:700;font-size:.9rem">${v.name}</span>
+          <span style="margin-left:auto">${statusBadge(v.status)}</span>
+        </div>
+        ${pctBar(cpuPct,'CPU')}
+        ${pctBar(memPct,'RAM','blue')}
+        <div class="stat-sub" style="margin-top:6px">Net: ${fmt(v.netin,true)}↓ ${fmt(v.netout,true)}↑</div>
+      </div>`;
+    }).join('');
+
+  } catch(e) { $('ov-kpi').innerHTML = `<div style="color:var(--red)">Błąd: ${e.message}</div>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// NODES
+// ══════════════════════════════════════════════════════════════════════════════
+function nodeCard(n) {
+  const online = n.status==='online';
+  const cpu = n.cpu_usage??0, mp = n.mem_pct??0, dp = n.disk_pct??0, sp = n.swap_pct??0;
+  const ci = n.cpuinfo||{};
+  return `<div class="card">
+    <div class="node-header">
+      <div class="dot ${online?'online':'offline'}"></div>
+      <div>
+        <div class="node-name">${n.node}</div>
+        <div class="node-meta">${ci.model||''}</div>
+      </div>
+      ${online?`<span class="uptime-tag">${fmtUptime(n.uptime)}</span>`:''}
+    </div>
+    ${online?`
+    <div class="grid g2" style="margin-bottom:12px">
+      <div class="card-sm" style="text-align:center">
+        <div class="stat-label">CPU</div>
+        <div class="stat-big" style="color:${cpu>80?'var(--red)':cpu>60?'var(--yellow)':'var(--green)'}">${cpu}%</div>
+        <div class="stat-sub">${ci.cpus||'?'} cores / ${ci.sockets||'?'} socket(s)</div>
+      </div>
+      <div class="card-sm" style="text-align:center">
+        <div class="stat-label">RAM</div>
+        <div class="stat-big" style="color:${mp>80?'var(--red)':mp>60?'var(--yellow)':'var(--green)'}">${mp}%</div>
+        <div class="stat-sub">${fmt(n.mem_used,false)} / ${fmt(n.mem_total,false)}</div>
+      </div>
+    </div>
+    ${pctBar(dp,'Dysk rootfs — '+fmt(n.disk_used,false)+' / '+fmt(n.disk_total,false),'blue')}
+    ${sp?pctBar(sp,'SWAP','purple'):''}
+    ${n.loadavg?`<div class="stat-sub" style="margin-top:8px">Load avg: ${n.loadavg.join(' / ')}</div>`:''}
+    ${n.kversion?`<div class="stat-sub">Kernel: ${n.kversion}</div>`:''}
+    ${n.pveversion?`<div class="stat-sub">PVE: ${n.pveversion}</div>`:''}
+    `:`<div style="color:var(--red);font-size:.85rem;padding:10px">Węzeł offline</div>`}
+  </div>`;
+}
+
+async function loadNodes() {
+  $('nodes-cards').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  try {
+    const nodes = await get('/api/nodes');
+    currentNodeList = nodes.map(n=>n.node);
+    $('nodes-cards').innerHTML = nodes.map(nodeCard).join('');
+  } catch(e) { $('nodes-cards').innerHTML = `<div class="card" style="color:var(--red)">${e.message}</div>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// VMs
+// ══════════════════════════════════════════════════════════════════════════════
+function statusBadge(s) { return `<span class="badge ${s}">${s}</span>`; }
+
+async function loadVMs() {
+  $('vms-body').innerHTML = '<tr><td colspan="12" class="loading"><span class="spinner"></span></td></tr>';
+  try {
+    const resources = await get('/api/cluster/resources');
+    allVMs = resources.filter(r=>r.type==='qemu'||r.type==='lxc').sort((a,b)=>a.vmid-b.vmid);
+    renderVMs(allVMs);
+  } catch(e) { $('vms-body').innerHTML = `<tr><td colspan="12" style="color:var(--red)">${e.message}</td></tr>`; }
+}
+
+function renderVMs(vms) {
+  if (!vms.length) { $('vms-body').innerHTML = '<tr><td colspan="12" class="empty">Brak wyników</td></tr>'; return; }
+  $('vms-body').innerHTML = vms.map(v => {
+    const cpu = v.cpu?(v.cpu*100).toFixed(1):'0';
+    const memPct = v.maxmem ? Math.round((v.mem||0)/v.maxmem*100) : 0;
+    const diskPct= v.maxdisk&&v.disk ? Math.round(v.disk/v.maxdisk*100) : 0;
+    return `<tr onclick="openVMModal('${v.node}','${v.type}',${v.vmid},'${v.name||''}')">
+      <td>${v.vmid}</td>
+      <td class="td-name">${v.name||'—'}</td>
+      <td><span class="badge ${v.type}">${v.type.toUpperCase()}</span></td>
+      <td>${statusBadge(v.status)}</td>
+      <td><span style="color:${v.cpu>.8?'var(--red)':v.cpu>.5?'var(--yellow)':'var(--text)'}">${cpu}%</span></td>
+      <td>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="bar" style="width:60px;flex-shrink:0"><div class="bar-fill ${barCls(memPct)}" style="width:${memPct}%"></div></div>
+          <span class="td-muted">${memPct}%</span>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="bar" style="width:50px;flex-shrink:0"><div class="bar-fill blue" style="width:${diskPct}%"></div></div>
+          <span class="td-muted">${diskPct}%</span>
+        </div>
+      </td>
+      <td class="td-muted">${fmt(v.netin,true)}/s</td>
+      <td class="td-muted">${fmt(v.netout,true)}/s</td>
+      <td class="td-muted">${fmtUptime(v.uptime)}</td>
+      <td>${tags(v.tags||'')}</td>
+      <td class="td-muted">${v.node}</td>
+    </tr>`;
+  }).join('');
+}
+
+function filterVMs() {
+  const q = $('vm-search').value.toLowerCase();
+  const st = $('vm-filter-status').value;
+  const tp = $('vm-filter-type').value;
+  renderVMs(allVMs.filter(v =>
+    (!q || (v.name||'').toLowerCase().includes(q) || String(v.vmid).includes(q) || (v.node||'').toLowerCase().includes(q)) &&
+    (!st || v.status===st) && (!tp || v.type===tp)
+  ));
+}
+
+// ── VM Detail Modal ───────────────────────────────────────────────────────────
+async function openVMModal(node, type, vmid, name) {
+  $('modal-title').textContent = `${name} (${type.toUpperCase()} #${vmid} @ ${node})`;
+  $('modal-body').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  $('vm-modal').classList.add('open');
+  try {
+    const [cfg, status] = await Promise.all([
+      get(`/api/vm/${node}/${type}/${vmid}/config`),
+      get(`/api/vm/${node}/${type}/${vmid}/status`)
+    ]);
+    const rows = obj => Object.entries(obj)
+      .filter(([k])=>!['digest'].includes(k))
+      .map(([k,v])=>`<tr><td style="color:var(--muted);padding:5px 10px;font-size:.78rem;vertical-align:top">${k}</td><td style="padding:5px 10px;font-size:.8rem;word-break:break-all">${JSON.stringify(v)}</td></tr>`).join('');
+    $('modal-body').innerHTML = `
+      <div class="section-title">Status</div>
+      <table style="margin-bottom:16px">${rows(status)}</table>
+      <div class="section-title">Konfiguracja</div>
+      <table>${rows(cfg)}</table>
+      <div style="margin-top:16px">
+        <button class="apply-btn" onclick="showVMCharts('${node}','${type}',${vmid})">📈 Pokaż wykresy</button>
+      </div>`;
+  } catch(e) { $('modal-body').innerHTML = `<div style="color:var(--red)">${e.message}</div>`; }
+}
+
+function closeModal() { $('vm-modal').classList.remove('open'); }
+
+function showVMCharts(node, type, vmid) {
+  closeModal();
+  showTab('charts', document.querySelectorAll('.tab')[8]);
+  $('chart-node').value = node;
+  $('chart-source').value = `vm:${type}:${vmid}`;
+  onChartSourceChange();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// STORAGE
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadStorage() {
+  $('storage-cards').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  try {
+    const resources = await get('/api/cluster/resources');
+    const storages = resources.filter(r=>r.type==='storage');
+    if (!storages.length) { $('storage-cards').innerHTML = '<div class="card">Brak danych</div>'; return; }
+    $('storage-cards').innerHTML = storages.map(s=>{
+      const used=s.disk||0, total=s.maxdisk||1;
+      const pct = Math.round(used/total*100);
+      const avail = total-used;
+      return `<div class="card">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <span style="font-weight:700;font-size:1rem">${s.storage}</span>
+          <span class="badge ${s.status==='available'?'ok':'err'}">${s.status}</span>
+          <span class="td-muted" style="margin-left:auto">${s.node}</span>
+        </div>
+        <div class="stat-sub" style="margin-bottom:8px">Typ: ${s.plugintype||'—'} | Shared: ${s.shared?'Tak':'Nie'}</div>
+        ${pctBar(pct,`${fmt(used,false)} / ${fmt(total,false)}`)}
+        <div class="stat-sub" style="margin-top:6px">Wolne: ${fmt(avail,false)}</div>
+        <div class="stat-sub" style="margin-top:4px;font-size:.7rem">${s.content||''}</div>
+      </div>`;
+    }).join('');
+  } catch(e) { $('storage-cards').innerHTML = `<div class="card" style="color:var(--red)">${e.message}</div>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// NETWORK
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadNetwork() {
+  $('network-cards').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  try {
+    const nodes = await get('/api/nodes');
+    const results = await Promise.all(nodes.map(n=>get(`/api/nodes/${n.node}/network`).then(d=>({node:n.node,ifaces:d})).catch(()=>({node:n.node,ifaces:[]}))));
+    $('network-cards').innerHTML = results.map(({node,ifaces})=>`
+      <div class="card">
+        <div class="section-title">${node}</div>
+        ${ifaces.map(i=>`<div class="iface-row">
+          <span class="iface-name">${i.iface}</span>
+          <span class="iface-type">${i.type||'—'}</span>
+          ${i.address?`<span class="td-muted">${i.address}${i.netmask?'/'+i.netmask:''}</span>`:'<span class="td-muted">—</span>'}
+          ${i.gateway?`<span class="td-muted">gw: ${i.gateway}</span>`:''}
+          <span class="badge ${i.active?'ok':'err'}" style="margin-left:auto">${i.active?'UP':'DOWN'}</span>
+          ${i.bridge_ports?`<div class="td-muted" style="width:100%;font-size:.7rem">ports: ${i.bridge_ports}</div>`:''}
+        </div>`).join('')}
+      </div>`).join('');
+  } catch(e) { $('network-cards').innerHTML = `<div class="card" style="color:var(--red)">${e.message}</div>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// SERVICES
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadServices() {
+  $('services-cards').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  try {
+    const nodes = await get('/api/nodes');
+    const results = await Promise.all(nodes.map(n=>
+      get(`/api/nodes/${n.node}/services`).then(d=>({node:n.node,svcs:d})).catch(()=>({node:n.node,svcs:[]}))
+    ));
+    $('services-cards').innerHTML = results.map(({node,svcs})=>`
+      <div class="card">
+        <div class="section-title">${node} <span class="td-muted" style="font-size:.75rem">(${svcs.length} usług)</span></div>
+        ${svcs.map(s=>`<div class="svc-row">
+          <span class="svc-name">${s.name}</span>
+          <span class="td-muted" style="font-size:.75rem;flex:1">${s.desc||''}</span>
+          <span class="badge ${s.state==='running'?'ok':s.state==='stopped'?'err':'warn'}">${s.state||'?'}</span>
+        </div>`).join('')}
+      </div>`).join('');
+  } catch(e) { $('services-cards').innerHTML = `<div class="card" style="color:var(--red)">${e.message}</div>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// BACKUPS
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadBackups() {
+  $('backup-body').innerHTML = '<tr><td colspan="6" class="loading"><span class="spinner"></span></td></tr>';
+  try {
+    const nodes = await get('/api/nodes');
+    let all = [];
+    for (const n of nodes) {
+      const b = await get(`/api/nodes/${n.node}/backups`).catch(()=>[]);
+      b.forEach(x=>x._node=n.node);
+      all = all.concat(b);
+    }
+    all.sort((a,b)=>(b.ctime||0)-(a.ctime||0));
+    if (!all.length) { $('backup-body').innerHTML = '<tr><td colspan="6" class="empty">Brak backupów</td></tr>'; return; }
+    $('backup-body').innerHTML = all.map(b=>`<tr>
+      <td class="td-name" style="font-size:.78rem;word-break:break-all">${b.volid?.split('/').pop()||b.volid||'—'}</td>
+      <td>${b.vmid||'—'}</td>
+      <td>${fmt(b.size,false)}</td>
+      <td>${fmtTs(b.ctime)}</td>
+      <td class="td-muted">${b.format||'—'}</td>
+      <td class="td-muted">${b.storage||b._node}</td>
+    </tr>`).join('');
+  } catch(e) { $('backup-body').innerHTML = `<tr><td colspan="6" style="color:var(--red)">${e.message}</td></tr>`; }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// TASKS
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadTasks() {
+  $('tasks-list').innerHTML = '<div class="loading"><span class="spinner"></span> Ładowanie...</div>';
+  try {
+    const nodes = await get('/api/nodes');
+    allTasks = [];
+    for (const n of nodes) {
+      const t = await get(`/api/nodes/${n.node}/logs?limit=200`).catch(()=>[]);
+      t.forEach(x=>x._node=n.node);
+      allTasks = allTasks.concat(t);
+    }
+    allTasks.sort((a,b)=>(b.starttime||0)-(a.starttime||0));
+
+    // populate type filter
+    const types = [...new Set(allTasks.map(t=>t.type).filter(Boolean))].sort();
+    $('task-filter-type').innerHTML = `<option value="">Wszystkie typy</option>`+types.map(t=>`<option value="${t}">${t}</option>`).join('');
+
+    renderTasks(allTasks);
+  } catch(e) { $('tasks-list').innerHTML = `<div style="color:var(--red)">${e.message}</div>`; }
+}
+
+function renderTasks(tasks) {
+  if (!tasks.length) { $('tasks-list').innerHTML = '<div class="empty">Brak wyników</div>'; return; }
+  $('tasks-list').innerHTML = tasks.slice(0,300).map(t=>{
+    const isErr = t.status && t.status!=='OK';
+    const stCls = !t.status?'WARN':isErr?'ERR':'OK';
+    return `<div class="log-item">
+      <span class="log-time">${fmtTs(t.starttime)}</span>
+      <span class="log-status ${stCls}">${stCls}</span>
+      <span class="log-type">${t.type||'—'}</span>
+      <span class="log-desc">${t.id?`#${t.id} `:''}${t.user||''} ${isErr?`<span style="color:var(--red);font-size:.72rem">${t.status}</span>`:''}</span>
+      <span class="log-node">${t._node}</span>
+    </div>`;
+  }).join('');
+}
+
+function filterTasks() {
+  const q  = $('task-search').value.toLowerCase();
+  const st = $('task-filter-status').value;
+  const tp = $('task-filter-type').value;
+  renderTasks(allTasks.filter(t=>{
+    const ok = t.status==='OK';
+    const statusMatch = !st || (st==='OK'&&ok) || (st==='ERR'&&!ok&&t.status);
+    const typeMatch = !tp || t.type===tp;
+    const qMatch = !q || (t.type||'').includes(q) || String(t.id||'').includes(q) || (t.user||'').includes(q) || (t._node||'').includes(q);
+    return statusMatch && typeMatch && qMatch;
+  }));
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// CHARTS
+// ══════════════════════════════════════════════════════════════════════════════
+function makeChart(id, label, color, pct=false, bytes=false) {
+  const ctx = $(id)?.getContext('2d');
+  if (!ctx) return null;
+  if (chartInstances[id]) chartInstances[id].destroy();
+  const yAxis = pct
+    ? {min:0,max:100,ticks:{color:'#64748b',stepSize:10,callback:v=>v+'%'},grid:{color:'#2a2d3e'}}
+    : {ticks:{color:'#64748b',callback:bytes?v=>fmt(v,true):undefined},grid:{color:'#2a2d3e'}};
+  chartInstances[id] = new Chart(ctx, {
+    type:'line',
+    data:{labels:[],datasets:[{label,data:[],borderColor:color,backgroundColor:color+'22',borderWidth:2,pointRadius:0,fill:true,tension:.3,spanGaps:true}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:bytes?(ctx=>fmt(ctx.raw,true)+'/s'):undefined}}},
+      scales:{x:{ticks:{color:'#64748b',maxTicksLimit:8,maxRotation:0},grid:{color:'#2a2d3e'}},y:yAxis}
+    }
+  });
+  return chartInstances[id];
+}
+
+function getRange() {
+  const sv = $('range-start').value, ev = $('range-end').value;
+  const now = Math.floor(Date.now()/1000);
+  return {
+    start: sv ? Math.floor(new Date(sv).getTime()/1000) : now-3600,
+    end:   ev ? Math.floor(new Date(ev).getTime()/1000) : now
+  };
+}
+
+function timeFmt(ts, span) {
+  const dt = new Date(ts*1000);
+  if (span<=86400) return dt.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+  if (span<=7*86400) return dt.toLocaleDateString('pl-PL',{weekday:'short'})+' '+dt.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+  return dt.toLocaleDateString('pl-PL',{month:'short',day:'numeric'});
+}
+
+function updateChart(c, data, key, span, multiply=1) {
+  if (!c) return;
+  c.data.labels = data.map(d=>timeFmt(d.time, span));
+  c.data.datasets[0].data = data.map(d=>d[key]!=null ? +(d[key]*multiply) : null);
+  c.update();
+}
+
+function onChartSourceChange() {
+  const src = $('chart-source').value;
+  const isVM = src.startsWith('vm:');
+  $('node-charts').style.display = isVM?'none':'block';
+  $('vm-charts').style.display   = isVM?'block':'none';
+  loadCharts();
+}
+
+async function loadCharts() {
+  const node = $('chart-node').value;
+  if (!node) return;
+  const {start, end} = getRange();
+  const span = end - start;
+  const src = $('chart-source').value;
+
+  if (src.startsWith('vm:')) {
+    const [,type,vmid] = src.split(':');
+    const cpuC  = makeChart('vm-cpu-chart',       'CPU %',      '#e57c00', true);
+    const ramC  = makeChart('vm-ram-chart',        'RAM %',      '#00b4d8', true);
+    const niC   = makeChart('vm-netin-chart',      'Net In',     '#22c55e', false, true);
+    const noC   = makeChart('vm-netout-chart',     'Net Out',    '#f59e0b', false, true);
+    const drC   = makeChart('vm-diskread-chart',   'Disk Read',  '#a855f7', false, true);
+    const dwC   = makeChart('vm-diskwrite-chart',  'Disk Write', '#ec4899', false, true);
+    try {
+      const data = await get(`/api/vm/${node}/${type}/${vmid}/rrddata?start=${start}&end=${end}`);
+      updateChart(cpuC,  data, 'cpu',      span, 100);
+      updateChart(niC,   data, 'netin',    span);
+      updateChart(noC,   data, 'netout',   span);
+      updateChart(drC,   data, 'diskread', span);
+      updateChart(dwC,   data, 'diskwrite',span);
+      // RAM: mem/maxmem*100
+      if (ramC) {
+        ramC.data.labels = data.map(d=>timeFmt(d.time, span));
+        ramC.data.datasets[0].data = data.map(d=>d.mem!=null&&d.maxmem ? +(d.mem/d.maxmem*100).toFixed(2) : null);
+        ramC.update();
+      }
+    } catch(e) { console.error('VM chart error',e); }
+
+  } else {
+    const cpuC  = makeChart('cpu-chart',   'CPU %',    '#e57c00', true);
+    const ramC  = makeChart('ram-chart',   'RAM %',    '#00b4d8', true);
+    const swpC  = makeChart('swap-chart',  'SWAP %',   '#a855f7', true);
+    const ldC   = makeChart('load-chart',  'Load 1m',  '#22c55e');
+    const niC   = makeChart('netin-chart', 'Net In',   '#ec4899', false, true);
+    const noC   = makeChart('netout-chart','Net Out',  '#f59e0b', false, true);
+    try {
+      const data = await get(`/api/nodes/${node}/rrddata?start=${start}&end=${end}`);
+      updateChart(cpuC, data, 'cpu',     span, 100);
+      updateChart(ldC,  data, 'loadavg', span);
+      updateChart(niC,  data, 'netin',   span);
+      updateChart(noC,  data, 'netout',  span);
+      if (ramC) {
+        ramC.data.labels = data.map(d=>timeFmt(d.time, span));
+        ramC.data.datasets[0].data = data.map(d=>d.memused!=null&&d.memtotal ? +(d.memused/d.memtotal*100).toFixed(2) : null);
+        ramC.update();
+      }
+      if (swpC) {
+        swpC.data.labels = data.map(d=>timeFmt(d.time, span));
+        swpC.data.datasets[0].data = data.map(d=>d.swapused!=null&&d.swaptotal ? +(d.swapused/d.swaptotal*100).toFixed(2) : null);
+        swpC.update();
+      }
+    } catch(e) { console.error('Node chart error',e); }
+  }
+}
+
+function applyRange() {
+  document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));
+  loadCharts();
+}
+
+async function populateChartSelects() {
+  const nodes = await get('/api/nodes').catch(()=>[]);
+  const resources = await get('/api/cluster/resources').catch(()=>[]);
+  const vms = resources.filter(r=>r.type==='qemu'||r.type==='lxc');
+
+  $('chart-node').innerHTML = nodes.map(n=>`<option value="${n.node}">${n.node}</option>`).join('');
+
+  const vmOpts = vms.map(v=>`<option value="vm:${v.type}:${v.vmid}">${v.name||v.vmid} (${v.type.toUpperCase()} #${v.vmid})</option>`).join('');
+  $('chart-source').innerHTML = `<option value="node">Węzeł (host)</option>${vmOpts}`;
+
+  loadCharts();
+}
+
+// ── Time range buttons ────────────────────────────────────────────────────────
+document.addEventListener('click', e=>{
+  if (!e.target.classList.contains('tf-btn')) return;
+  document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));
+  e.target.classList.add('active');
+  const sec = parseInt(e.target.dataset.sec);
+  const now = Math.floor(Date.now()/1000);
+  $('range-end').value   = toLocal(now);
+  $('range-start').value = toLocal(now-sec);
+  loadCharts();
+});
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+function initDateInputs() {
+  const now = Math.floor(Date.now()/1000);
+  $('range-end').value   = toLocal(now);
+  $('range-start').value = toLocal(now-3600);
+}
+
+async function loadVersion() {
+  try {
+    const v = await get('/api/version');
+    $('pve-version').textContent = `PVE ${v.version}`;
+  } catch { $('pve-version').textContent = '?'; }
+}
+
+async function refreshAll() {
+  $('last-refresh').textContent = 'Odświeżono: '+new Date().toLocaleTimeString('pl-PL');
+  loadVersion();
+  loadOverview();
+  loadNodes();
+  loadVMs();
+  loadStorage();
+  loadNetwork();
+  loadServices();
+  loadBackups();
+  loadTasks();
+  populateChartSelects();
+}
+
+initDateInputs();
+refreshAll();
+setInterval(refreshAll, 30000);
+</script>
+</body>
+</html>
